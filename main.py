@@ -1,5 +1,17 @@
 import sys, heapq
 
+# Precomputed blank-neighbour positions for each of the 16 cells, so the
+# A* inner loop never repeats row/column bounds checks while expanding.
+NEIGHBORS = []
+for _p in range(16):
+    _r, _c = divmod(_p, 4)
+    NEIGHBORS.append(tuple(
+        _nr * 4 + _nc
+        for _dr, _dc in ((-1, 0), (1, 0), (0, -1), (0, 1))
+        for _nr, _nc in ((_r + _dr, _c + _dc),)
+        if 0 <= _nr < 4 and 0 <= _nc < 4
+    ))
+
 def solve(board):
     # board: tuple of 16 ints, 0 = blank, goal 1..15,0
     goal = tuple(range(1, 16)) + (0,)
@@ -55,18 +67,14 @@ def solve(board):
         if g > best_g.get(b, 1 << 30):
             continue
         z = b.index(0)
-        r, c = divmod(z, 4)
-        for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            nr, nc = r + dr, c + dc
-            if 0 <= nr < 4 and 0 <= nc < 4:
-                nz = nr * 4 + nc
-                lst = list(b)
-                lst[z], lst[nz] = lst[nz], lst[z]
-                nb = tuple(lst)
-                ng = g + 1
-                if ng < best_g.get(nb, 1 << 30):
-                    best_g[nb] = ng
-                    heapq.heappush(heap, (ng + heuristic(nb), ng, nb))
+        for nz in NEIGHBORS[z]:
+            lst = list(b)
+            lst[z], lst[nz] = lst[nz], lst[z]
+            nb = tuple(lst)
+            ng = g + 1
+            if ng < best_g.get(nb, 1 << 30):
+                best_g[nb] = ng
+                heapq.heappush(heap, (ng + heuristic(nb), ng, nb))
     return -1
 
 def main():
