@@ -80,7 +80,8 @@ def main():
     # take last 16 numbers if extra header present, else first 16
     if len(nums) > 16:
         nums = nums[-16:]
-    if len(nums) != 16:
+    if len(nums) != 16 or sorted(nums) != list(range(16)):
+        # not a real board: wrong count, duplicates, or tiles out of range
         print(-1)
         return
     print(solve(tuple(nums)))
