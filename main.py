@@ -1,4 +1,15 @@
-import sys, heapq
+"""Fastest solver for the 15-puzzle (4x4 sliding puzzle).
+
+Reads 16 integers from stdin (0 = blank, goal is 1..15 followed by 0)
+and prints the minimum number of moves, or -1 if the board is invalid
+or unsolvable. Search is A* guided by Manhattan distance plus linear
+conflicts, which is admissible and far stronger than Manhattan alone.
+"""
+
+import heapq
+import sys
+
+GOAL = tuple(range(1, 16)) + (0,)
 
 # Precomputed blank-neighbour positions for each of the 16 cells, so the
 # A* inner loop never repeats row/column bounds checks while expanding.
@@ -11,58 +22,63 @@ for _p in range(16):
         for _nr, _nc in ((_r + _dr, _c + _dc),)
         if 0 <= _nr < 4 and 0 <= _nc < 4
     ))
+NEIGHBORS = tuple(NEIGHBORS)
+
+# Goal row/column per tile, and Manhattan distance table tile x position.
+GROW = [0] * 16
+GCOL = [0] * 16
+for _i, _v in enumerate(GOAL):
+    GROW[_v], GCOL[_v] = divmod(_i, 4)
+MD = [[0] * 16 for _ in range(16)]
+for _v in range(1, 16):
+    for _p in range(16):
+        _r, _c = divmod(_p, 4)
+        MD[_v][_p] = abs(_r - GROW[_v]) + abs(_c - GCOL[_v])
+
+
+def is_solvable(board):
+    """Parity check: inversions + blank row from bottom must be odd."""
+    tiles = [x for x in board if x]
+    inv = sum(
+        1 for i in range(len(tiles)) for j in range(i + 1, len(tiles))
+        if tiles[i] > tiles[j]
+    )
+    blank_row_from_bottom = 4 - (board.index(0) // 4)
+    return (inv + blank_row_from_bottom) % 2 == 1
+
+
+def heuristic(board):
+    """Manhattan distance plus 2 per linear conflict (rows and columns)."""
+    h = sum(MD[v][p] for p, v in enumerate(board) if v)
+    for r in range(4):
+        tiles_r = [v for v in board[r * 4:(r + 1) * 4] if v and GROW[v] == r]
+        for i in range(len(tiles_r)):
+            for j in range(i + 1, len(tiles_r)):
+                if GCOL[tiles_r[i]] > GCOL[tiles_r[j]]:
+                    h += 2
+    for c in range(4):
+        tiles_c = [board[r * 4 + c] for r in range(4)]
+        tiles_c = [v for v in tiles_c if v and GCOL[v] == c]
+        for i in range(len(tiles_c)):
+            for j in range(i + 1, len(tiles_c)):
+                if GROW[tiles_c[i]] > GROW[tiles_c[j]]:
+                    h += 2
+    return h
+
 
 def solve(board):
-    # board: tuple of 16 ints, 0 = blank, goal 1..15,0
-    goal = tuple(range(1, 16)) + (0,)
-    if board == goal:
+    """Return the optimal move count via A*, or -1 if unsolvable."""
+    if board == GOAL:
         return 0
-    # solvability: inversions + blank row from bottom
-    tiles = [x for x in board if x]
-    inv = sum(1 for i in range(len(tiles)) for j in range(i + 1, len(tiles)) if tiles[i] > tiles[j])
-    blank_row_from_bottom = 4 - (board.index(0) // 4)
-    if (inv + blank_row_from_bottom) % 2 == 0:
+    if not is_solvable(board):
         return -1
-    # goal positions
-    grow = [0] * 16; gcol = [0] * 16
-    for i, v in enumerate(goal):
-        grow[v], gcol[v] = divmod(i, 4)
-    # Manhattan distance table tile x pos
-    md = [[0] * 16 for _ in range(16)]
-    for v in range(1, 16):
-        for p in range(16):
-            r, c = divmod(p, 4)
-            md[v][p] = abs(r - grow[v]) + abs(c - gcol[v])
-
-    def heuristic(b):
-        h = 0
-        for p, v in enumerate(b):
-            if v:
-                h += md[v][p]
-        # linear conflicts: rows
-        for r in range(4):
-            row = [b[r * 4 + c] for c in range(4)]
-            tiles_r = [v for v in row if v and grow[v] == r]
-            for i in range(len(tiles_r)):
-                for j in range(i + 1, len(tiles_r)):
-                    if gcol[tiles_r[i]] > gcol[tiles_r[j]]:
-                        h += 2
-        for c in range(4):
-            col = [b[r * 4 + c] for r in range(4)]
-            tiles_c = [v for v in col if v and gcol[v] == c]
-            for i in range(len(tiles_c)):
-                for j in range(i + 1, len(tiles_c)):
-                    if grow[tiles_c[i]] > grow[tiles_c[j]]:
-                        h += 2
-        return h
-
-    start_h = heuristic(board)
-    # A*: (f, g, board)
-    heap = [(start_h, 0, board)]
+    # Tie-break equal f toward larger g (deeper nodes) to reach the goal
+    # with fewer expansions; -g in the tuple gives that ordering.
+    heap = [(heuristic(board), 0, 0, board)]
     best_g = {board: 0}
     while heap:
-        f, g, b = heapq.heappop(heap)
-        if b == goal:
+        _f, _neg_g, g, b = heapq.heappop(heap)
+        if b == GOAL:
             return g
         if g > best_g.get(b, 1 << 30):
             continue
@@ -74,8 +90,9 @@ def solve(board):
             ng = g + 1
             if ng < best_g.get(nb, 1 << 30):
                 best_g[nb] = ng
-                heapq.heappush(heap, (ng + heuristic(nb), ng, nb))
+                heapq.heappush(heap, (ng + heuristic(nb), -ng, ng, nb))
     return -1
+
 
 def main():
     data = sys.stdin.read().strip().replace(",", " ").split()
@@ -85,14 +102,14 @@ def main():
             nums.append(int(tok))
         except ValueError:
             pass
-    # take last 16 numbers if extra header present, else first 16
     if len(nums) > 16:
         nums = nums[-16:]
     if len(nums) != 16 or sorted(nums) != list(range(16)):
-        # not a real board: wrong count, duplicates, or tiles out of range
+        # Not a real board: wrong count, duplicates, or tiles out of range.
         print(-1)
         return
     print(solve(tuple(nums)))
+
 
 if __name__ == "__main__":
     main()
